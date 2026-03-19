@@ -20,8 +20,7 @@ tests/
 ├── test-burst-scheduling.sh      # Fargate virtual-kubelet
 ├── test-ingress-dns.sh           # Traefik + TLS + routing
 ├── test-observability.sh         # Prometheus + Grafana + Loki
-├── test-load.sh                  # Concurrent lab stress test
-└── test-operator-unit.py         # Operator unit tests (pytest)
+└── test-load.sh                  # Concurrent lab stress test
 ```
 
 ---
@@ -41,8 +40,8 @@ tests/
 # Load test with custom count
 LAB_COUNT=20 ./tests/test-load.sh
 
-# Unit tests
-python -m pytest tests/test-operator-unit.py -v
+# Operator unit tests (Go)
+cd kubernetes/operator && go test -v -race ./...
 ```
 
 ---

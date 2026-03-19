@@ -82,10 +82,11 @@ User Request ──> K8s API ──> Lab Operator ──> Kata microVM ──> I
 │   ├── crds/
 │   │   └── lab-crd.yaml        #   Lab Custom Resource Definition
 │   ├── base/                   #   Kustomize base (RBAC, policies, quotas)
-│   ├── operator/               #   Lab lifecycle operator (Python/kopf)
-│   │   ├── operator.py         #     CRD reconciler
-│   │   ├── webhook.py          #     Admission validation webhook
-│   │   └── Dockerfile
+│   ├── operator/               #   Lab lifecycle operator (Go/controller-runtime)
+│   │   ├── main.go             #     Manager entrypoint
+│   │   ├── api/v1alpha1/       #     Lab CRD types + deep copy
+│   │   ├── internal/controller/#     Reconciler, DNS, Traefik types
+│   │   └── Dockerfile          #     Multi-stage distroless build
 │   └── examples/               #   Sample lab definitions
 │
 ├── helm/                       # Helm chart values

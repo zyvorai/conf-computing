@@ -139,7 +139,7 @@ kubectl apply -k kubernetes/base/
 kubectl label node node1 node.kubernetes.io/type=bare-metal
 kubectl label node node2 node.kubernetes.io/type=bare-metal
 
-# Build the lab operator
+# Build the lab operator (Go binary, ~56MB distroless image)
 docker build -t lab-operator:latest kubernetes/operator/
 docker save lab-operator:latest | sudo k3s ctr images import -
 

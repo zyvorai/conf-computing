@@ -110,7 +110,7 @@ The platform provides secure, disposable lab environments by combining three cor
 |:----------|:-----|:--------|
 | **K3s API Server** | Kubernetes API | Receives Lab CRD create/delete from backend via scoped kubeconfig |
 | **Lab CRD** | Resource definition | Defines the `Lab` custom resource schema (timeout, containers, ports, network policy) |
-| **Lab Operator** | Reconciler | Python/kopf controller that watches Lab CRDs and creates Pods, Services, IngressRoutes, NetworkPolicies, DNS records |
+| **Lab Operator** | Reconciler | Go controller-runtime operator that watches Lab CRDs and creates Pods, Services, IngressRoutes, NetworkPolicies, DNS records. ~32Mi memory, sub-second startup, informer-based watches |
 | **Validation Webhook** | Admission control | Validates lab specs before creation (name length, port conflicts, resource limits) |
 | **Cleanup CronJob** | Garbage collection | Runs every 5 minutes to catch expired labs and orphaned resources |
 
@@ -307,6 +307,6 @@ https://<lab-name>-<port-name>.labs.yourdomain.com
 | **CRD + Operator over raw pods** | Clean API for the backend team; automatic lifecycle management; status tracking |
 | **Traefik over Nginx Ingress** | Native CRD-based routing; built-in Let's Encrypt; TCP/UDP support |
 | **Virtual Kubelet over Karpenter** | Works with non-cloud bare metal as primary; Fargate is secondary/burst only |
-| **kopf (Python) over Go operator** | Faster to develop and iterate; adequate for this workload volume |
+| **Go controller-runtime** | Industry standard for K8s operators; type-safe, low memory (~32Mi), single static binary, informer-based watches with owner tracking |
 | **Owner references over finalizers** | Simpler cascade deletion; no stuck resources if operator crashes |
 | **Default-deny NetworkPolicy** | Zero-trust model; labs must be explicitly allowed to communicate |
