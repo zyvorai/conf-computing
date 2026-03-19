@@ -1,12 +1,17 @@
-FROM python:3.12-slim
+FROM golang:1.22-alpine AS builder
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY go.mod go.sum ./
+RUN go mod download
 
-COPY operator.py .
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /lab-operator .
 
-USER 65534:65534
+FROM gcr.io/distroless/static:nonroot
 
-ENTRYPOINT ["kopf", "run", "--standalone", "--liveness=http://0.0.0.0:8080/healthz", "/app/operator.py"]
+COPY --from=builder /lab-operator /lab-operator
+
+USER 65532:65532
+
+ENTRYPOINT ["/lab-operator"]
