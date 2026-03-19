@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-operator
+  namespace: labs-system
+  labels:
+    app: lab-operator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: lab-operator
+  template:
+    metadata:
+      labels:
+        app: lab-operator
+    spec:
+      serviceAccountName: lab-operator
+      containers:
+        - name: operator
+          image: lab-operator:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: health
+          env:
+            - name: LAB_DOMAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: lab-operator-config
+                  key: lab-domain
+            - name: INGRESS_IP
+              valueFrom:
+                configMapKeyRef:
+                  name: lab-operator-config
+                  key: ingress-ip
+            - name: CLOUDFLARE_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: lab-operator-secrets
+                  key: cloudflare-api-token
+            - name: CLOUDFLARE_ZONE_ID
+              valueFrom:
+                secretKeyRef:
+                  name: lab-operator-secrets
+                  key: cloudflare-zone-id
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lab-operator-config
+  namespace: labs-system
+data:
+  lab-domain: "labs.yourdomain.com"
+  ingress-ip: "203.0.113.10"
+---
+# Create this secret manually or via SOPS:
+# kubectl create secret generic lab-operator-secrets -n labs-system \
+#   --from-literal=cloudflare-api-token=YOUR_TOKEN \
+#   --from-literal=cloudflare-zone-id=YOUR_ZONE_ID

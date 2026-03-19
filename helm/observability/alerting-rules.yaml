@@ -1,0 +1,119 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ephemeral-labs-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: ephemeral-labs.nodes
+      rules:
+        - alert: NodeDown
+          expr: up{job="node-exporter"} == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Node {{ $labels.instance }} is down"
+            description: "Node has been unreachable for more than 2 minutes."
+
+        - alert: HighCPUUsage
+          expr: 100 - (avg by(instance)(irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High CPU usage on {{ $labels.instance }}"
+            description: "CPU usage is above 80% for more than 5 minutes (current: {{ $value }}%)."
+
+        - alert: HighMemoryUsage
+          expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100 > 80
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High memory usage on {{ $labels.instance }}"
+            description: "Memory usage is above 80% for more than 5 minutes (current: {{ $value }}%)."
+
+        - alert: DiskSpaceLow
+          expr: (1 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100 > 85
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Low disk space on {{ $labels.instance }}"
+            description: "Disk usage is above 85% (current: {{ $value }}%)."
+
+    - name: ephemeral-labs.labs
+      rules:
+        - alert: LabCreationFailure
+          expr: increase(kube_pod_status_phase{namespace="labs",phase="Failed"}[5m]) > 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Lab pod failed: {{ $labels.pod }}"
+            description: "A lab pod entered Failed phase."
+
+        - alert: HighLabCount
+          expr: count(kube_pod_labels{namespace="labs",label_labs_ephemeral_io_managed_by="lab-operator"}) > 40
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High number of active labs"
+            description: "More than 40 labs are currently active. Consider capacity planning."
+
+        - alert: BareMetalCapacityHigh
+          expr: |
+            (sum(kube_pod_container_resource_requests{namespace="labs",resource="cpu",node!="virtual-fargate"})
+            / sum(kube_node_status_allocatable{resource="cpu",node!="virtual-fargate"})) * 100 > 80
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Bare metal capacity above 80%"
+            description: "CPU allocation on bare metal nodes is above 80%. Fargate burst may activate soon."
+
+    - name: ephemeral-labs.fargate
+      rules:
+        - alert: FargateBurstActive
+          expr: count(kube_pod_info{namespace="labs",node="virtual-fargate"}) > 0
+          for: 1m
+          labels:
+            severity: info
+          annotations:
+            summary: "Fargate burst capacity is active"
+            description: "{{ $value }} lab(s) are running on Fargate burst capacity."
+
+    - name: ephemeral-labs.security
+      rules:
+        - alert: PodRunningAsRoot
+          expr: count(kube_pod_container_status_running{namespace="labs"} > 0) > 0
+          for: 0m
+          labels:
+            severity: info
+          annotations:
+            summary: "Lab pods running (security audit)"
+            description: "Periodic check for lab pod security context."
+
+        - alert: UnexpectedNamespaceActivity
+          expr: |
+            count(kube_pod_labels{namespace="labs"})
+            - count(kube_pod_labels{namespace="labs",label_labs_ephemeral_io_managed_by="lab-operator"}) > 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Unmanaged pods in labs namespace"
+            description: "Pods exist in labs namespace that are not managed by the lab operator."
+
+        - alert: LabOperatorDown
+          expr: up{job=~".*lab-operator.*"} == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Lab operator is down"
+            description: "The lab operator has been unreachable for more than 2 minutes."

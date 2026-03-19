@@ -1,0 +1,24 @@
+apiVersion: labs.ephemeral.io/v1alpha1
+kind: Lab
+metadata:
+  name: demo-web-lab
+  namespace: labs
+spec:
+  timeout: 3600
+  resources:
+    cpu: "2"
+    memory: "4Gi"
+    disk: "20Gi"
+  containers:
+    - name: workspace
+      image: "123456789012.dkr.ecr.us-east-1.amazonaws.com/lab-workspace:latest"
+      ports:
+        - name: http
+          port: 8080
+          protocol: TCP
+          public: true
+      env:
+        - name: WELCOME_MSG
+          value: "Welcome to your lab!"
+  networkPolicy:
+    allowOutbound: false

@@ -1,0 +1,246 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: labs.labs.ephemeral.io
+spec:
+  group: labs.ephemeral.io
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required:
+                - containers
+              properties:
+                timeout:
+                  type: integer
+                  description: "Timeout in seconds before auto-destroy (default: 3600)"
+                  default: 3600
+                  minimum: 300
+                  maximum: 86400
+                resources:
+                  type: object
+                  properties:
+                    cpu:
+                      type: string
+                      default: "2"
+                      description: "CPU cores for the microVM"
+                    memory:
+                      type: string
+                      default: "4Gi"
+                      description: "Memory for the microVM"
+                    disk:
+                      type: string
+                      default: "20Gi"
+                      description: "Ephemeral disk for the microVM"
+                containers:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required:
+                      - name
+                      - image
+                    properties:
+                      name:
+                        type: string
+                      image:
+                        type: string
+                        description: "Container image (from private ECR)"
+                      command:
+                        type: array
+                        items:
+                          type: string
+                      args:
+                        type: array
+                        items:
+                          type: string
+                      ports:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                            - name
+                            - port
+                          properties:
+                            name:
+                              type: string
+                            port:
+                              type: integer
+                              minimum: 1
+                              maximum: 65535
+                            protocol:
+                              type: string
+                              enum: ["TCP", "UDP"]
+                              default: "TCP"
+                            public:
+                              type: boolean
+                              default: false
+                              description: "Whether to create a public URL for this port"
+                      env:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                            - name
+                            - value
+                          properties:
+                            name:
+                              type: string
+                            value:
+                              type: string
+                      envFrom:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            secretRef:
+                              type: object
+                              properties:
+                                name:
+                                  type: string
+                            configMapRef:
+                              type: object
+                              properties:
+                                name:
+                                  type: string
+                      volumeMounts:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                            - name
+                            - mountPath
+                          properties:
+                            name:
+                              type: string
+                            mountPath:
+                              type: string
+                            readOnly:
+                              type: boolean
+                              default: false
+                secrets:
+                  type: array
+                  description: "Secrets to mount into the lab"
+                  items:
+                    type: object
+                    required:
+                      - name
+                    properties:
+                      name:
+                        type: string
+                      data:
+                        type: object
+                        x-kubernetes-preserve-unknown-fields: true
+                networkPolicy:
+                  type: object
+                  properties:
+                    allowOutbound:
+                      type: boolean
+                      default: false
+                      description: "Allow outbound internet access"
+                    allowedPorts:
+                      type: array
+                      description: "Allowed outbound ports (if allowOutbound is true)"
+                      items:
+                        type: object
+                        properties:
+                          port:
+                            type: integer
+                          protocol:
+                            type: string
+                            enum: ["TCP", "UDP"]
+                            default: "TCP"
+                multiVM:
+                  type: boolean
+                  default: false
+                  description: "Whether this is a multi-microVM lab"
+                vmGroups:
+                  type: array
+                  description: "Groups of containers, each group runs in its own microVM"
+                  items:
+                    type: object
+                    required:
+                      - name
+                      - containers
+                    properties:
+                      name:
+                        type: string
+                      containers:
+                        type: array
+                        items:
+                          type: string
+                          description: "References to container names in spec.containers"
+                      resources:
+                        type: object
+                        properties:
+                          cpu:
+                            type: string
+                          memory:
+                            type: string
+            status:
+              type: object
+              properties:
+                phase:
+                  type: string
+                  enum: ["Pending", "Provisioning", "Running", "Destroying", "Destroyed", "Failed"]
+                urls:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      service:
+                        type: string
+                      url:
+                        type: string
+                startTime:
+                  type: string
+                  format: date-time
+                expiresAt:
+                  type: string
+                  format: date-time
+                node:
+                  type: string
+                  description: "Node where the lab is running (bare-metal or virtual-fargate)"
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      type:
+                        type: string
+                      status:
+                        type: string
+                      lastTransitionTime:
+                        type: string
+                      reason:
+                        type: string
+                      message:
+                        type: string
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+        - name: Node
+          type: string
+          jsonPath: .status.node
+        - name: Expires
+          type: string
+          jsonPath: .status.expiresAt
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+  scope: Namespaced
+  names:
+    plural: labs
+    singular: lab
+    kind: Lab
+    shortNames:
+      - lb

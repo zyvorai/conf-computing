@@ -1,0 +1,110 @@
+# Default deny all traffic in labs namespace
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: labs
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# Allow DNS resolution for all lab pods
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: labs
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to: []
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+# Allow Traefik ingress to lab pods
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-traefik-ingress
+  namespace: labs
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: traefik
+      ports:
+        - protocol: TCP
+---
+# Block access to cloud metadata endpoint (169.254.169.254)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: block-metadata
+  namespace: labs
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.169.254/32
+              - 10.43.0.0/16        # K3s service CIDR - block from labs
+---
+# Block access to K3s API server from labs
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: block-k3s-api
+  namespace: labs
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.43.0.1/32        # K3s API service IP
+---
+# Template: Allow intra-lab communication (applied per-lab by operator)
+# This is a template - the operator creates one per lab with the lab-id label
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: intra-lab-template
+  namespace: labs
+  annotations:
+    ephemeral.io/template: "true"
+    ephemeral.io/description: "Template for intra-lab networking. Operator creates per-lab instances."
+spec:
+  podSelector:
+    matchLabels:
+      labs.ephemeral.io/lab-id: "TEMPLATE_LAB_ID"
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              labs.ephemeral.io/lab-id: "TEMPLATE_LAB_ID"
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              labs.ephemeral.io/lab-id: "TEMPLATE_LAB_ID"

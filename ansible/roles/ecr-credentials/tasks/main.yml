@@ -1,0 +1,63 @@
+---
+- name: Install AWS CLI
+  shell: |
+    curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+    cd /tmp && unzip -o awscliv2.zip
+    /tmp/aws/install --update
+  args:
+    creates: /usr/local/bin/aws
+
+- name: Create AWS credentials directory
+  file:
+    path: /root/.aws
+    state: directory
+    mode: "0700"
+
+- name: Configure AWS credentials for ECR
+  copy:
+    content: |
+      [default]
+      aws_access_key_id = {{ ecr_aws_access_key_id }}
+      aws_secret_access_key = {{ ecr_aws_secret_access_key }}
+      region = {{ aws_region | default('us-east-1') }}
+    dest: /root/.aws/credentials
+    mode: "0600"
+
+- name: Create ECR credential helper script
+  copy:
+    content: |
+      #!/bin/bash
+      # Refresh ECR token and update K3s registries config
+      set -euo pipefail
+
+      AWS_REGION="{{ aws_region | default('us-east-1') }}"
+      ECR_REGISTRY="{{ ecr_registry }}"
+
+      TOKEN=$(aws ecr get-login-password --region "$AWS_REGION")
+
+      cat > /etc/rancher/k3s/registries.yaml <<EOF
+      mirrors:
+        "${ECR_REGISTRY}":
+          endpoint:
+            - "https://${ECR_REGISTRY}"
+      configs:
+        "${ECR_REGISTRY}":
+          auth:
+            username: AWS
+            password: ${TOKEN}
+      EOF
+
+      # Restart K3s to pick up new credentials
+      systemctl restart {{ 'k3s' if k3s_role == 'server' else 'k3s-agent' }}
+    dest: /usr/local/bin/refresh-ecr-token.sh
+    mode: "0755"
+
+- name: Run initial ECR token refresh
+  command: /usr/local/bin/refresh-ecr-token.sh
+
+- name: Create ECR token refresh cron job (tokens expire every 12 hours)
+  cron:
+    name: "Refresh ECR token"
+    minute: "0"
+    hour: "*/10"
+    job: "/usr/local/bin/refresh-ecr-token.sh >> /var/log/ecr-refresh.log 2>&1"

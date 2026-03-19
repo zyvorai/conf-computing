@@ -1,0 +1,181 @@
+---
+- name: Configure SSH hardening
+  lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+    state: present
+  loop:
+    - { regexp: '^#?PermitRootLogin', line: 'PermitRootLogin no' }
+    - { regexp: '^#?PasswordAuthentication', line: 'PasswordAuthentication no' }
+    - { regexp: '^#?X11Forwarding', line: 'X11Forwarding no' }
+    - { regexp: '^#?MaxAuthTries', line: 'MaxAuthTries 3' }
+    - { regexp: '^#?AllowTcpForwarding', line: 'AllowTcpForwarding no' }
+    - { regexp: '^#?AllowAgentForwarding', line: 'AllowAgentForwarding no' }
+    - { regexp: '^#?ClientAliveInterval', line: 'ClientAliveInterval 300' }
+    - { regexp: '^#?ClientAliveCountMax', line: 'ClientAliveCountMax 2' }
+  notify: Restart sshd
+
+- name: Configure UFW defaults
+  ufw:
+    direction: "{{ item.direction }}"
+    policy: "{{ item.policy }}"
+  loop:
+    - { direction: incoming, policy: deny }
+    - { direction: outgoing, policy: allow }
+
+- name: Allow SSH
+  ufw:
+    rule: allow
+    port: "22"
+    proto: tcp
+
+- name: Allow K3s API server
+  ufw:
+    rule: allow
+    port: "6443"
+    proto: tcp
+
+- name: Allow K3s inter-node traffic
+  ufw:
+    rule: allow
+    src: "{{ hostvars[item].ansible_host }}"
+  loop: "{{ groups['k3s_cluster'] }}"
+
+- name: Allow Traefik HTTP/HTTPS
+  ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop:
+    - "80"
+    - "443"
+
+- name: Allow K3s flannel VXLAN
+  ufw:
+    rule: allow
+    port: "8472"
+    proto: udp
+
+- name: Allow Kubelet
+  ufw:
+    rule: allow
+    port: "10250"
+    proto: tcp
+
+- name: Allow node metrics
+  ufw:
+    rule: allow
+    port: "9100"
+    proto: tcp
+
+- name: Enable UFW
+  ufw:
+    state: enabled
+    logging: "on"
+
+- name: Security sysctl hardening
+  sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_set: true
+    reload: true
+  loop:
+    - { key: "net.ipv4.conf.all.rp_filter", value: "1" }
+    - { key: "net.ipv4.conf.default.rp_filter", value: "1" }
+    - { key: "net.ipv4.icmp_echo_ignore_broadcasts", value: "1" }
+    - { key: "net.ipv4.conf.all.accept_source_route", value: "0" }
+    - { key: "net.ipv4.conf.default.accept_source_route", value: "0" }
+    - { key: "net.ipv4.conf.all.send_redirects", value: "0" }
+    - { key: "net.ipv4.conf.default.send_redirects", value: "0" }
+    - { key: "net.ipv4.conf.all.accept_redirects", value: "0" }
+    - { key: "net.ipv4.conf.default.accept_redirects", value: "0" }
+    - { key: "net.ipv4.conf.all.log_martians", value: "1" }
+    - { key: "net.ipv4.tcp_syncookies", value: "1" }
+    - { key: "kernel.randomize_va_space", value: "2" }
+    - { key: "kernel.kptr_restrict", value: "2" }
+    - { key: "kernel.yama.ptrace_scope", value: "2" }
+    - { key: "kernel.dmesg_restrict", value: "1" }
+    - { key: "fs.protected_hardlinks", value: "1" }
+    - { key: "fs.protected_symlinks", value: "1" }
+
+- name: Disable unnecessary kernel modules
+  copy:
+    content: |
+      install cramfs /bin/true
+      install freevxfs /bin/true
+      install hfs /bin/true
+      install hfsplus /bin/true
+      install jffs2 /bin/true
+      install udf /bin/true
+      install usb-storage /bin/true
+    dest: /etc/modprobe.d/disable-modules.conf
+    mode: "0644"
+
+- name: Configure auditd rules
+  copy:
+    content: |
+      # Monitor file system changes
+      -w /etc/passwd -p wa -k identity
+      -w /etc/group -p wa -k identity
+      -w /etc/shadow -p wa -k identity
+      -w /etc/sudoers -p wa -k sudoers
+      -w /etc/ssh/sshd_config -p wa -k sshd_config
+
+      # Monitor K3s
+      -w /etc/rancher/ -p wa -k k3s_config
+      -w /var/lib/rancher/ -p wa -k k3s_data
+
+      # Monitor Kata
+      -w /opt/kata/ -p wa -k kata_config
+      -w /etc/kata-containers/ -p wa -k kata_config
+
+      # Monitor container runtime
+      -w /usr/local/bin/containerd -p x -k container_runtime
+      -w /usr/local/bin/kata-runtime -p x -k kata_runtime
+
+      # Log all commands run as root
+      -a always,exit -F arch=b64 -F euid=0 -S execve -k root_commands
+    dest: /etc/audit/rules.d/hardening.rules
+    mode: "0640"
+  notify: Restart auditd
+
+- name: Configure fail2ban for SSH
+  copy:
+    content: |
+      [sshd]
+      enabled = true
+      port = ssh
+      filter = sshd
+      logpath = /var/log/auth.log
+      maxretry = 3
+      bantime = 3600
+      findtime = 600
+    dest: /etc/fail2ban/jail.d/sshd.conf
+    mode: "0644"
+  notify: Restart fail2ban
+
+- name: Set file permissions on sensitive files
+  file:
+    path: "{{ item }}"
+    mode: "0600"
+  loop:
+    - /etc/shadow
+    - /etc/gshadow
+  failed_when: false
+
+handlers:
+  - name: Restart sshd
+    systemd:
+      name: sshd
+      state: restarted
+
+  - name: Restart auditd
+    systemd:
+      name: auditd
+      state: restarted
+
+  - name: Restart fail2ban
+    systemd:
+      name: fail2ban
+      state: restarted

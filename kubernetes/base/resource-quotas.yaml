@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: labs-quota
+  namespace: labs
+spec:
+  hard:
+    requests.cpu: "64"
+    requests.memory: "128Gi"
+    limits.cpu: "64"
+    limits.memory: "128Gi"
+    pods: "50"
+    services: "100"
+    secrets: "100"
+    configmaps: "100"
+    persistentvolumeclaims: "0"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: labs-limit-range
+  namespace: labs
+spec:
+  limits:
+    - type: Pod
+      max:
+        cpu: "4"
+        memory: "8Gi"
+      min:
+        cpu: "250m"
+        memory: "256Mi"
+    - type: Container
+      default:
+        cpu: "2"
+        memory: "4Gi"
+      defaultRequest:
+        cpu: "1"
+        memory: "2Gi"
+      max:
+        cpu: "4"
+        memory: "8Gi"
+      min:
+        cpu: "100m"
+        memory: "128Mi"

@@ -1,0 +1,58 @@
+apiVersion: labs.ephemeral.io/v1alpha1
+kind: Lab
+metadata:
+  name: fullstack-lab
+  namespace: labs
+spec:
+  timeout: 7200
+  resources:
+    cpu: "4"
+    memory: "8Gi"
+    disk: "20Gi"
+  containers:
+    - name: ide
+      image: "123456789012.dkr.ecr.us-east-1.amazonaws.com/lab-ide:latest"
+      ports:
+        - name: ide
+          port: 8443
+          protocol: TCP
+          public: true
+      env:
+        - name: PASSWORD
+          value: "changeme"
+      volumeMounts:
+        - name: workspace-data
+          mountPath: /workspace
+    - name: database
+      image: "123456789012.dkr.ecr.us-east-1.amazonaws.com/lab-postgres:15"
+      ports:
+        - name: postgres
+          port: 5432
+          protocol: TCP
+          public: false
+      env:
+        - name: POSTGRES_PASSWORD
+          value: "labpassword"
+        - name: POSTGRES_DB
+          value: "labdb"
+    - name: app
+      image: "123456789012.dkr.ecr.us-east-1.amazonaws.com/lab-app:latest"
+      ports:
+        - name: app
+          port: 3000
+          protocol: TCP
+          public: true
+      env:
+        - name: DATABASE_URL
+          value: "postgresql://postgres:labpassword@localhost:5432/labdb"
+  secrets:
+    - name: workspace-data
+      data:
+        readme.txt: "Welcome to your fullstack lab environment!"
+  networkPolicy:
+    allowOutbound: true
+    allowedPorts:
+      - port: 443
+        protocol: TCP
+      - port: 80
+        protocol: TCP

@@ -1,0 +1,52 @@
+name: Lab Operator CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'kubernetes/operator/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'kubernetes/operator/**'
+
+jobs:
+  lint-and-test:
+    name: Lint & Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -r kubernetes/operator/requirements.txt
+          pip install ruff mypy
+
+      - name: Lint
+        run: ruff check kubernetes/operator/
+
+      - name: Type check
+        run: mypy kubernetes/operator/operator.py --ignore-missing-imports
+        continue-on-error: true
+
+  build:
+    name: Build & Push Image
+    needs: [lint-and-test]
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build operator image
+        run: |
+          docker build -t lab-operator:${{ github.sha }} kubernetes/operator/
+          docker tag lab-operator:${{ github.sha }} lab-operator:latest
+
+      - name: Push to registry
+        run: |
+          echo "Push to your container registry here"
+          echo "e.g., docker push <registry>/lab-operator:${{ github.sha }}"

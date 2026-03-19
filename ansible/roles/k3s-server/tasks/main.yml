@@ -1,0 +1,110 @@
+---
+- name: Create K3s config directory
+  file:
+    path: /etc/rancher/k3s
+    state: directory
+    mode: "0755"
+
+- name: Create K3s server config
+  copy:
+    content: |
+      write-kubeconfig-mode: "0644"
+      tls-san:
+        - "{{ ansible_host }}"
+        - "{{ inventory_hostname }}"
+        - "{{ k3s_api_external_hostname | default(ansible_host) }}"
+      disable:
+        - traefik
+        - servicelb
+      kubelet-arg:
+        - "max-pods=110"
+        - "eviction-hard=memory.available<500Mi,nodefs.available<10%"
+      kube-apiserver-arg:
+        - "anonymous-auth=false"
+        - "audit-log-path=/var/log/k3s-audit.log"
+        - "audit-log-maxage=30"
+        - "audit-log-maxbackup=10"
+        - "audit-log-maxsize=100"
+        - "audit-policy-file=/etc/rancher/k3s/audit-policy.yaml"
+        - "enable-admission-plugins=NodeRestriction,PodSecurityAdmission"
+      protect-kernel-defaults: true
+      secrets-encryption: true
+    dest: /etc/rancher/k3s/config.yaml
+    mode: "0644"
+  notify: Restart k3s
+
+- name: Create audit policy
+  copy:
+    content: |
+      apiVersion: audit.k8s.io/v1
+      kind: Policy
+      rules:
+        - level: Metadata
+          resources:
+            - group: ""
+              resources: ["pods", "services", "namespaces"]
+            - group: "labs.ephemeral.io"
+              resources: ["labs"]
+        - level: RequestResponse
+          resources:
+            - group: ""
+              resources: ["secrets", "configmaps"]
+        - level: None
+          resources:
+            - group: ""
+              resources: ["events"]
+        - level: Metadata
+          omitStages:
+            - RequestReceived
+    dest: /etc/rancher/k3s/audit-policy.yaml
+    mode: "0644"
+
+- name: Install K3s server
+  shell: |
+    curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" sh -s - server
+  args:
+    creates: /usr/local/bin/k3s
+  environment:
+    INSTALL_K3S_SKIP_SELINUX_RPM: "true"
+
+- name: Wait for K3s to be ready
+  command: k3s kubectl get nodes
+  register: k3s_ready
+  until: k3s_ready.rc == 0
+  retries: 30
+  delay: 10
+
+- name: Get K3s node token
+  slurp:
+    src: /var/lib/rancher/k3s/server/node-token
+  register: k3s_node_token
+
+- name: Store node token as fact
+  set_fact:
+    k3s_token: "{{ k3s_node_token.content | b64decode | trim }}"
+
+- name: Get kubeconfig
+  slurp:
+    src: /etc/rancher/k3s/k3s.yaml
+  register: k3s_kubeconfig
+
+- name: Save kubeconfig locally
+  copy:
+    content: "{{ k3s_kubeconfig.content | b64decode | replace('127.0.0.1', ansible_host) }}"
+    dest: "{{ playbook_dir }}/../kubeconfig"
+    mode: "0600"
+  delegate_to: localhost
+  become: false
+
+- name: Create labs namespace
+  command: k3s kubectl create namespace labs --dry-run=client -o yaml
+  register: labs_ns_yaml
+
+- name: Apply labs namespace
+  shell: echo '{{ labs_ns_yaml.stdout }}' | k3s kubectl apply -f -
+
+handlers:
+  - name: Restart k3s
+    systemd:
+      name: k3s
+      state: restarted

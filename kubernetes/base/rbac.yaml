@@ -1,0 +1,106 @@
+# ServiceAccount for the internal backend
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lab-backend
+  namespace: labs-system
+---
+# Role: full control over Lab CRDs in labs namespace
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lab-manager
+  namespace: labs
+rules:
+  - apiGroups: ["labs.ephemeral.io"]
+    resources: ["labs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["labs.ephemeral.io"]
+    resources: ["labs/status"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "delete", "get"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create", "delete", "get"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lab-backend-manager
+  namespace: labs
+subjects:
+  - kind: ServiceAccount
+    name: lab-backend
+    namespace: labs-system
+roleRef:
+  kind: Role
+  name: lab-manager
+  apiGroup: rbac.authorization.k8s.io
+---
+# ClusterRole for lab operator (manages pods, services, ingress)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: lab-operator
+rules:
+  - apiGroups: ["labs.ephemeral.io"]
+    resources: ["labs"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["labs.ephemeral.io"]
+    resources: ["labs/status"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["pods", "services", "secrets", "configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies", "ingresses"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["traefik.io"]
+    resources: ["ingressroutes", "ingressroutetcps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lab-operator
+  namespace: labs-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: lab-operator
+subjects:
+  - kind: ServiceAccount
+    name: lab-operator
+    namespace: labs-system
+roleRef:
+  kind: ClusterRole
+  name: lab-operator
+  apiGroup: rbac.authorization.k8s.io
+---
+# Generate scoped kubeconfig for the internal backend
+# Use: kubectl create token lab-backend -n labs-system --duration=8760h
+# Then create a kubeconfig using the token

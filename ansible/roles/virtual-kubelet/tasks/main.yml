@@ -1,0 +1,88 @@
+---
+- name: Download virtual-kubelet binary
+  get_url:
+    url: "https://github.com/virtual-kubelet/virtual-kubelet/releases/download/v1.11.0/virtual-kubelet-linux-amd64"
+    dest: /usr/local/bin/virtual-kubelet
+    mode: "0755"
+
+- name: Create virtual-kubelet config directory
+  file:
+    path: /etc/virtual-kubelet
+    state: directory
+    mode: "0755"
+
+- name: Create virtual-kubelet AWS provider config
+  copy:
+    content: |
+      {
+        "region": "{{ aws_region | default('us-east-1') }}",
+        "cluster": "ephemeral-labs",
+        "subnets": {{ fargate_subnet_ids | to_json }},
+        "securityGroups": {{ fargate_security_group_ids | to_json }},
+        "assignPublicIPv4Address": false,
+        "executionRoleArn": "{{ fargate_execution_role_arn }}",
+        "taskRoleArn": "{{ fargate_task_role_arn }}",
+        "platformVersion": "LATEST",
+        "logGroup": "/ecs/ephemeral-labs",
+        "logStreamPrefix": "lab"
+      }
+    dest: /etc/virtual-kubelet/provider.json
+    mode: "0644"
+
+- name: Create virtual-kubelet systemd service
+  copy:
+    content: |
+      [Unit]
+      Description=Virtual Kubelet - AWS Fargate Provider
+      After=k3s.service
+      Requires=k3s.service
+
+      [Service]
+      Type=simple
+      ExecStart=/usr/local/bin/virtual-kubelet \
+        --provider aws \
+        --provider-config /etc/virtual-kubelet/provider.json \
+        --kubeconfig /etc/rancher/k3s/k3s.yaml \
+        --nodename virtual-fargate \
+        --startup-timeout 30s \
+        --disable-taint
+      Restart=always
+      RestartSec=10
+      Environment=KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+      Environment=AWS_REGION={{ aws_region | default('us-east-1') }}
+
+      [Install]
+      WantedBy=multi-user.target
+    dest: /etc/systemd/system/virtual-kubelet.service
+    mode: "0644"
+  notify: Restart virtual-kubelet
+
+- name: Enable and start virtual-kubelet
+  systemd:
+    name: virtual-kubelet
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Taint virtual-kubelet node to prevent normal scheduling
+  command: >
+    k3s kubectl taint nodes virtual-fargate
+    ephemeral.io/burst=fargate:PreferNoSchedule
+    --overwrite
+  register: taint_result
+  until: taint_result.rc == 0
+  retries: 10
+  delay: 10
+
+- name: Label virtual-kubelet node
+  command: >
+    k3s kubectl label nodes virtual-fargate
+    node.kubernetes.io/type=fargate
+    --overwrite
+
+handlers:
+  - name: Restart virtual-kubelet
+    systemd:
+      name: virtual-kubelet
+      state: restarted
+      daemon_reload: true

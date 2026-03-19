@@ -1,0 +1,111 @@
+---
+- name: Update apt cache
+  apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install base packages
+  apt:
+    name:
+      - apt-transport-https
+      - ca-certificates
+      - curl
+      - gnupg
+      - lsb-release
+      - jq
+      - unzip
+      - htop
+      - iotop
+      - net-tools
+      - ipvsadm
+      - conntrack
+      - socat
+      - nfs-common
+      - open-iscsi
+      - ntp
+      - fail2ban
+      - ufw
+      - auditd
+      - apparmor
+      - apparmor-utils
+      - libseccomp2
+    state: present
+
+- name: Set timezone
+  timezone:
+    name: UTC
+
+- name: Enable NTP
+  systemd:
+    name: ntp
+    enabled: true
+    state: started
+
+- name: Configure sysctl for K8s
+  sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_set: true
+    reload: true
+    state: present
+  loop:
+    - { key: "net.bridge.bridge-nf-call-iptables", value: "1" }
+    - { key: "net.bridge.bridge-nf-call-ip6tables", value: "1" }
+    - { key: "net.ipv4.ip_forward", value: "1" }
+    - { key: "net.ipv4.conf.all.forwarding", value: "1" }
+    - { key: "net.ipv6.conf.all.forwarding", value: "1" }
+    - { key: "vm.swappiness", value: "0" }
+    - { key: "vm.overcommit_memory", value: "1" }
+    - { key: "fs.inotify.max_user_instances", value: "8192" }
+    - { key: "fs.inotify.max_user_watches", value: "524288" }
+
+- name: Load required kernel modules
+  modprobe:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - br_netfilter
+    - overlay
+    - ip_vs
+    - ip_vs_rr
+    - ip_vs_wrr
+    - ip_vs_sh
+    - nf_conntrack
+    - vhost_net
+    - vhost_vsock
+
+- name: Persist kernel modules
+  copy:
+    content: |
+      br_netfilter
+      overlay
+      ip_vs
+      ip_vs_rr
+      ip_vs_wrr
+      ip_vs_sh
+      nf_conntrack
+      vhost_net
+      vhost_vsock
+    dest: /etc/modules-load.d/k3s-kata.conf
+    mode: "0644"
+
+- name: Disable swap
+  command: swapoff -a
+  changed_when: false
+
+- name: Remove swap from fstab
+  lineinfile:
+    path: /etc/fstab
+    regexp: '\sswap\s'
+    state: absent
+
+- name: Set hostname
+  hostname:
+    name: "{{ inventory_hostname }}"
+
+- name: Configure /etc/hosts
+  lineinfile:
+    path: /etc/hosts
+    line: "{{ hostvars[item].ansible_host }} {{ item }}"
+    state: present
+  loop: "{{ groups['k3s_cluster'] }}"

@@ -1,0 +1,18 @@
+aws_region    = "us-east-1"
+environment   = "production"
+vpc_cidr      = "10.100.0.0/16"
+lab_domain    = "labs.yourdomain.com"
+
+availability_zones   = ["us-east-1a", "us-east-1b"]
+private_subnet_cidrs = ["10.100.1.0/24", "10.100.2.0/24"]
+public_subnet_cidrs  = ["10.100.101.0/24", "10.100.102.0/24"]
+
+ecr_repository_arns = [
+  "arn:aws:ecr:us-east-1:ACCOUNT_ID:repository/lab-*"
+]
+
+k3s_api_endpoint      = "https://k3s-api.yourdomain.com:6443"
+bare_metal_public_ips  = ["203.0.113.10", "203.0.113.11"]
+
+default_lab_cpu    = 2048
+default_lab_memory = 4096

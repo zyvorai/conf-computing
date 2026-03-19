@@ -1,0 +1,39 @@
+# Terraform
+terraform/.terraform/
+terraform/**/.terraform/
+*.tfstate
+*.tfstate.backup
+*.tfplan
+terraform/**/*.tfvars
+!terraform/**/*.tfvars.example
+
+# Ansible
+ansible/*.retry
+ansible/inventory/hosts
+!ansible/inventory/hosts.example
+
+# Secrets
+*.pem
+*.key
+*.crt
+.env
+*.enc.yaml
+!*.sops.yaml
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Helm
+helm/**/charts/
+helm/**/*.tgz
+
+# Kubeconfig
+kubeconfig*
+!kubeconfig.example

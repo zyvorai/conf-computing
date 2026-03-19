@@ -1,0 +1,44 @@
+---
+- name: Base OS setup and hardening
+  hosts: k3s_cluster
+  become: true
+  roles:
+    - role: base
+      tags: [base]
+    - role: hardening
+      tags: [hardening]
+
+- name: Install and configure K3s server
+  hosts: k3s_master
+  become: true
+  roles:
+    - role: k3s-server
+      tags: [k3s, k3s-server]
+
+- name: Install and configure K3s agents
+  hosts: k3s_workers
+  become: true
+  roles:
+    - role: k3s-agent
+      tags: [k3s, k3s-agent]
+
+- name: Install Kata Containers + Cloud Hypervisor
+  hosts: k3s_cluster
+  become: true
+  roles:
+    - role: kata-containers
+      tags: [kata]
+
+- name: Configure ECR credentials
+  hosts: k3s_cluster
+  become: true
+  roles:
+    - role: ecr-credentials
+      tags: [ecr]
+
+- name: Deploy virtual-kubelet for Fargate burst
+  hosts: k3s_master
+  become: true
+  roles:
+    - role: virtual-kubelet
+      tags: [virtual-kubelet, fargate]

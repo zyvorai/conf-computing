@@ -1,0 +1,145 @@
+---
+- name: Install Kata Containers dependencies
+  apt:
+    name:
+      - qemu-utils
+      - cloud-image-utils
+    state: present
+
+- name: Check CPU virtualization support
+  command: grep -cE '(vmx|svm)' /proc/cpuinfo
+  register: virt_check
+  failed_when: virt_check.stdout | int < 1
+  changed_when: false
+
+- name: Check KVM device
+  stat:
+    path: /dev/kvm
+  register: kvm_device
+  failed_when: not kvm_device.stat.exists
+
+- name: Create Kata directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /opt/kata
+    - /opt/kata/bin
+    - /opt/kata/share
+    - /etc/kata-containers
+
+- name: Download Kata Containers release
+  get_url:
+    url: "https://github.com/kata-containers/kata-containers/releases/download/{{ kata_version }}/kata-static-{{ kata_version }}-x86_64.tar.xz"
+    dest: /tmp/kata-static.tar.xz
+    mode: "0644"
+
+- name: Extract Kata Containers
+  unarchive:
+    src: /tmp/kata-static.tar.xz
+    dest: /
+    remote_src: true
+    creates: /opt/kata/bin/kata-runtime
+
+- name: Create symlinks for Kata binaries
+  file:
+    src: "/opt/kata/bin/{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
+    state: link
+  loop:
+    - kata-runtime
+    - kata-monitor
+    - containerd-shim-kata-v2
+
+- name: Download Cloud Hypervisor
+  get_url:
+    url: "https://github.com/cloud-hypervisor/cloud-hypervisor/releases/download/v{{ cloud_hypervisor_version }}/cloud-hypervisor-static"
+    dest: /opt/kata/bin/cloud-hypervisor
+    mode: "0755"
+
+- name: Create Cloud Hypervisor symlink
+  file:
+    src: /opt/kata/bin/cloud-hypervisor
+    dest: /usr/local/bin/cloud-hypervisor
+    state: link
+
+- name: Configure Kata to use Cloud Hypervisor
+  copy:
+    content: |
+      [hypervisor.clh]
+      path = "/opt/kata/bin/cloud-hypervisor"
+      kernel = "/opt/kata/share/kata-containers/vmlinux.container"
+      image = "/opt/kata/share/kata-containers/kata-containers.img"
+      firmware = ""
+      machine_accelerators = ""
+      kernel_params = ""
+      default_vcpus = 1
+      default_maxvcpus = 0
+      default_bridges = 0
+      default_memory = 2048
+      default_maxmemory = 0
+      block_device_driver = "virtio-blk"
+      shared_fs = "virtio-fs"
+      virtio_fs_daemon = "/opt/kata/libexec/kata-qemu/virtiofsd"
+      valid_hypervisor_paths = ["/opt/kata/bin/cloud-hypervisor"]
+      enable_annotations = ["default_vcpus", "default_memory"]
+      enable_iommu = false
+      enable_iommu_platform = false
+      sandbox_cgroup_only = true
+      disable_new_netns = false
+      internet_in_virtiofs = false
+
+      [agent.kata]
+      enable_tracing = false
+      debug_console_enabled = false
+      kernel_modules = []
+
+      [runtime]
+      enable_debug = false
+      internetworking_model = "tcfilter"
+      disable_guest_seccomp = false
+      sandbox_cgroup_only = true
+      static_sandbox_resource_mgmt = true
+      vfio_mode = "guest-kernel"
+      enable_pprof = false
+      experimental = []
+    dest: /etc/kata-containers/configuration-clh.toml
+    mode: "0644"
+
+- name: Create default Kata configuration symlink
+  file:
+    src: /etc/kata-containers/configuration-clh.toml
+    dest: /etc/kata-containers/configuration.toml
+    state: link
+    force: true
+
+- name: Configure containerd for Kata
+  blockinfile:
+    path: /var/lib/rancher/k3s/agent/etc/containerd/config.toml.tmpl
+    create: true
+    mode: "0644"
+    block: |
+      [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.kata]
+        runtime_type = "io.containerd.kata.v2"
+        privileged_without_host_devices = true
+        pod_annotations = ["io.katacontainers.*"]
+        [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.kata.options]
+          ConfigPath = "/etc/kata-containers/configuration-clh.toml"
+  notify: Restart k3s service
+
+- name: Verify Kata installation
+  command: kata-runtime check
+  register: kata_check
+  changed_when: false
+  failed_when: kata_check.rc != 0
+
+- name: Display Kata check results
+  debug:
+    var: kata_check.stdout_lines
+
+handlers:
+  - name: Restart k3s service
+    systemd:
+      name: "{{ 'k3s' if k3s_role == 'server' else 'k3s-agent' }}"
+      state: restarted
