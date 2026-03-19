@@ -71,31 +71,39 @@ func (r *LabReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 		return ctrl.Result{Requeue: true}, nil
 	}
 
-	// Check timeout expiration.
-	if lab.Status.Phase == "Running" && lab.Status.ExpiresAt != "" {
-		expiresAt, err := time.Parse(time.RFC3339, lab.Status.ExpiresAt)
-		if err == nil && time.Now().UTC().After(expiresAt) {
-			logger.Info("lab expired, deleting", "lab", lab.Name)
-			r.Recorder.Event(&lab, corev1.EventTypeNormal, "Expired", "Lab timeout reached, initiating cleanup")
-			if err := r.Delete(ctx, &lab); err != nil {
-				return ctrl.Result{}, err
-			}
-			return ctrl.Result{}, nil
-		}
-		// Requeue to check expiration again.
-		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
-	}
-
 	// Provision lab if not yet running.
 	if lab.Status.Phase == "" || lab.Status.Phase == "Pending" {
 		return r.provision(ctx, &lab)
 	}
 
-	// Requeue running labs to check expiration.
+	// Running labs: update node, check expiration.
 	if lab.Status.Phase == "Running" {
+		// Update node info if not yet set.
+		if lab.Status.Node == "" {
+			var pod corev1.Pod
+			if err := r.Get(ctx, types.NamespacedName{Name: lab.Name, Namespace: labNamespace}, &pod); err == nil && pod.Spec.NodeName != "" {
+				lab.Status.Node = pod.Spec.NodeName
+				_ = r.Status().Update(ctx, &lab)
+			}
+		}
+
+		// Check timeout expiration.
+		if lab.Status.ExpiresAt != "" {
+			expiresAt, err := time.Parse(time.RFC3339, lab.Status.ExpiresAt)
+			if err == nil && time.Now().UTC().After(expiresAt) {
+				logger.Info("lab expired, deleting", "lab", lab.Name)
+				r.Recorder.Event(&lab, corev1.EventTypeNormal, "Expired", "Lab timeout reached, initiating cleanup")
+				if err := r.Delete(ctx, &lab); err != nil {
+					return ctrl.Result{}, err
+				}
+				return ctrl.Result{}, nil
+			}
+		}
+
 		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
 	}
 
+	// Don't requeue failed labs.
 	return ctrl.Result{}, nil
 }
 
@@ -183,23 +191,14 @@ func (r *LabReconciler) handleDeletion(ctx context.Context, lab *labsv1alpha1.La
 }
 
 func (r *LabReconciler) createPod(ctx context.Context, lab *labsv1alpha1.Lab) error {
-	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      lab.Name,
-			Namespace: labNamespace,
-			Labels: map[string]string{
-				"labs.ephemeral.io/lab-id":      lab.Name,
-				"labs.ephemeral.io/managed-by":  "lab-operator",
-			},
-			Annotations: map[string]string{
-				"labs.ephemeral.io/timeout": fmt.Sprintf("%d", lab.Spec.GetTimeout()),
-			},
-		},
-	}
-
 	// Check if already exists.
-	if err := r.Get(ctx, types.NamespacedName{Name: pod.Name, Namespace: pod.Namespace}, pod); err == nil {
+	existing := &corev1.Pod{}
+	err := r.Get(ctx, types.NamespacedName{Name: lab.Name, Namespace: labNamespace}, existing)
+	if err == nil {
 		return nil // Already exists.
+	}
+	if !errors.IsNotFound(err) {
+		return err
 	}
 
 	// Build containers.
@@ -294,7 +293,7 @@ func (r *LabReconciler) createPod(ctx context.Context, lab *labsv1alpha1.Lab) er
 	}
 
 	runtimeClass := "kata-clh"
-	pod = &corev1.Pod{
+	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      lab.Name,
 			Namespace: labNamespace,
@@ -367,6 +366,8 @@ func (r *LabReconciler) createService(ctx context.Context, lab *labsv1alpha1.Lab
 	existing := &corev1.Service{}
 	if err := r.Get(ctx, types.NamespacedName{Name: svcName, Namespace: labNamespace}, existing); err == nil {
 		return nil
+	} else if !errors.IsNotFound(err) {
+		return err
 	}
 
 	var ports []corev1.ServicePort
@@ -414,6 +415,8 @@ func (r *LabReconciler) createNetworkPolicy(ctx context.Context, lab *labsv1alph
 	existing := &networkingv1.NetworkPolicy{}
 	if err := r.Get(ctx, types.NamespacedName{Name: npName, Namespace: labNamespace}, existing); err == nil {
 		return nil
+	} else if !errors.IsNotFound(err) {
+		return err
 	}
 
 	// DNS egress.
@@ -535,6 +538,8 @@ func (r *LabReconciler) createSecret(ctx context.Context, lab *labsv1alpha1.Lab,
 	existing := &corev1.Secret{}
 	if err := r.Get(ctx, types.NamespacedName{Name: secretName, Namespace: labNamespace}, existing); err == nil {
 		return nil
+	} else if !errors.IsNotFound(err) {
+		return err
 	}
 
 	secret := &corev1.Secret{
@@ -650,7 +655,8 @@ func (r *LabReconciler) setFailed(ctx context.Context, lab *labsv1alpha1.Lab, re
 	_ = r.Status().Update(ctx, lab)
 
 	r.Recorder.Eventf(lab, corev1.EventTypeWarning, reason, "Lab provisioning failed: %v", err)
-	return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
+	// Don't requeue failed labs — requires manual intervention or deletion.
+	return ctrl.Result{}, nil
 }
 
 func (r *LabReconciler) SetupWithManager(mgr ctrl.Manager) error {
