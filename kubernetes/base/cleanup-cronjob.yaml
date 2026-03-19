@@ -1,0 +1,127 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: lab-cleanup
+  namespace: labs-system
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 120
+      template:
+        spec:
+          serviceAccountName: lab-operator
+          restartPolicy: Never
+          containers:
+            - name: cleanup
+              image: bitnami/kubectl:latest
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  echo "=== Lab Cleanup $(date) ==="
+
+                  # Delete expired labs
+                  EXPIRED=$(kubectl get labs -n labs -o json | \
+                    jq -r '.items[] |
+                      select(.status.expiresAt != null) |
+                      select((.status.expiresAt | fromdateiso8601) < now) |
+                      select(.status.phase != "Destroying" and .status.phase != "Destroyed") |
+                      .metadata.name')
+
+                  if [ -n "$EXPIRED" ]; then
+                    echo "Expired labs found:"
+                    echo "$EXPIRED"
+                    for lab in $EXPIRED; do
+                      echo "Deleting expired lab: $lab"
+                      kubectl delete lab "$lab" -n labs --wait=false
+                    done
+                  else
+                    echo "No expired labs."
+                  fi
+
+                  # Clean orphaned pods
+                  ORPHANS=$(kubectl get pods -n labs \
+                    -l labs.ephemeral.io/managed-by=lab-operator \
+                    -o json | jq -r '.items[] |
+                      select(.metadata.ownerReferences == null or (.metadata.ownerReferences | length == 0)) |
+                      .metadata.name')
+
+                  if [ -n "$ORPHANS" ]; then
+                    echo "Orphaned pods found:"
+                    echo "$ORPHANS"
+                    for pod in $ORPHANS; do
+                      echo "Deleting orphan: $pod"
+                      kubectl delete pod "$pod" -n labs --grace-period=30
+                    done
+                  fi
+
+                  # Clean stale DNS-related IngressRoutes without matching labs
+                  STALE_ROUTES=$(kubectl get ingressroutes -n labs \
+                    -l labs.ephemeral.io/managed-by=lab-operator \
+                    -o json | jq -r '.items[] |
+                      select(.metadata.ownerReferences == null or (.metadata.ownerReferences | length == 0)) |
+                      .metadata.name')
+
+                  if [ -n "$STALE_ROUTES" ]; then
+                    echo "Stale IngressRoutes found:"
+                    echo "$STALE_ROUTES"
+                    for route in $STALE_ROUTES; do
+                      echo "Deleting stale route: $route"
+                      kubectl delete ingressroute "$route" -n labs
+                    done
+                  fi
+
+                  echo "Cleanup complete."
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+---
+# CronJob for etcd snapshots
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: etcd-snapshot
+  namespace: kube-system
+spec:
+  schedule: "0 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          hostPID: true
+          hostNetwork: true
+          nodeSelector:
+            node-role.kubernetes.io/master: "true"
+          tolerations:
+            - operator: Exists
+          restartPolicy: Never
+          containers:
+            - name: snapshot
+              image: rancher/k3s:v1.30.2-k3s1
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  k3s etcd-snapshot save --name "scheduled-$(date +%Y%m%d-%H%M)"
+                  echo "Snapshot saved. Cleaning old snapshots (keep last 10)..."
+                  ls -t /var/lib/rancher/k3s/server/db/snapshots/ | tail -n +11 | xargs -I {} rm -f /var/lib/rancher/k3s/server/db/snapshots/{}
+              volumeMounts:
+                - name: k3s-data
+                  mountPath: /var/lib/rancher/k3s
+          volumes:
+            - name: k3s-data
+              hostPath:
+                path: /var/lib/rancher/k3s

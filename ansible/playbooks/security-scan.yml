@@ -1,0 +1,141 @@
+---
+# Security scanning playbook
+# Run periodically to check for vulnerabilities
+# Usage: ansible-playbook -i inventory/hosts playbooks/security-scan.yml
+
+- name: Security scan on bare metal nodes
+  hosts: k3s_cluster
+  become: true
+  tasks:
+    - name: Install Trivy
+      shell: |
+        curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+      args:
+        creates: /usr/local/bin/trivy
+
+    - name: Run Trivy filesystem scan on host
+      command: >
+        trivy fs --scanners vuln --severity CRITICAL,HIGH
+        --format json --output /tmp/trivy-host-scan.json
+        /
+      register: trivy_host
+      changed_when: false
+      failed_when: false
+
+    - name: Check Trivy host scan results
+      shell: |
+        CRITICAL=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length' /tmp/trivy-host-scan.json 2>/dev/null || echo 0)
+        HIGH=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "HIGH")] | length' /tmp/trivy-host-scan.json 2>/dev/null || echo 0)
+        echo "Critical: $CRITICAL, High: $HIGH"
+        [ "$CRITICAL" -gt 0 ] && exit 1 || true
+      register: vuln_count
+      changed_when: false
+      failed_when: false
+
+    - name: Display vulnerability counts
+      debug:
+        msg: "{{ vuln_count.stdout }}"
+
+    - name: Check for available security updates
+      shell: apt list --upgradable 2>/dev/null | grep -i security | head -20
+      register: security_updates
+      changed_when: false
+      failed_when: false
+
+    - name: Display available security updates
+      debug:
+        msg: "{{ security_updates.stdout_lines }}"
+      when: security_updates.stdout_lines | length > 0
+
+    - name: Verify SSH configuration
+      shell: |
+        sshd -T 2>/dev/null | grep -E "(permitrootlogin|passwordauthentication|x11forwarding)" | sort
+      register: ssh_config
+      changed_when: false
+
+    - name: Display SSH configuration
+      debug:
+        msg: "{{ ssh_config.stdout_lines }}"
+
+    - name: Check for world-writable files in system directories
+      shell: |
+        find /etc /usr /var -xdev -type f -perm -002 2>/dev/null | head -20
+      register: world_writable
+      changed_when: false
+      failed_when: false
+
+    - name: Alert on world-writable files
+      debug:
+        msg: "WARNING: World-writable files found: {{ world_writable.stdout_lines }}"
+      when: world_writable.stdout_lines | length > 0
+
+    - name: Check for SUID/SGID binaries
+      shell: |
+        find /usr -xdev \( -perm -4000 -o -perm -2000 \) -type f 2>/dev/null | sort
+      register: suid_files
+      changed_when: false
+
+    - name: Display SUID/SGID files
+      debug:
+        msg: "SUID/SGID files: {{ suid_files.stdout_lines }}"
+
+    - name: Verify Kata container integrity
+      command: kata-runtime check
+      register: kata_check
+      changed_when: false
+      failed_when: false
+
+    - name: Display Kata check
+      debug:
+        msg: "{{ kata_check.stdout }}"
+
+    - name: Check K3s version for known CVEs
+      shell: k3s --version 2>/dev/null || echo "K3s not on this node"
+      register: k3s_version
+      changed_when: false
+
+    - name: Display K3s version
+      debug:
+        msg: "{{ k3s_version.stdout }}"
+
+    - name: Check open ports
+      shell: ss -tlnp | grep LISTEN
+      register: open_ports
+      changed_when: false
+
+    - name: Display open ports
+      debug:
+        msg: "{{ open_ports.stdout_lines }}"
+
+    - name: Check failed login attempts (last 24h)
+      shell: |
+        journalctl -u sshd --since "24 hours ago" 2>/dev/null | grep -c "Failed password" || echo 0
+      register: failed_logins
+      changed_when: false
+
+    - name: Alert on high failed login count
+      debug:
+        msg: "WARNING: {{ failed_logins.stdout }} failed SSH login attempts in last 24h"
+      when: failed_logins.stdout | int > 10
+
+    - name: Generate security report
+      copy:
+        content: |
+          Security Scan Report - {{ ansible_date_time.iso8601 }}
+          Host: {{ inventory_hostname }} ({{ ansible_host }})
+
+          Vulnerabilities: {{ vuln_count.stdout }}
+          Security Updates Available: {{ security_updates.stdout_lines | length }}
+          World-Writable Files: {{ world_writable.stdout_lines | length }}
+          SUID/SGID Files: {{ suid_files.stdout_lines | length }}
+          Failed SSH Logins (24h): {{ failed_logins.stdout }}
+          Kata Runtime: {{ 'OK' if kata_check.rc == 0 else 'FAILED' }}
+          K3s Version: {{ k3s_version.stdout }}
+        dest: /tmp/security-report-{{ ansible_date_time.date }}.txt
+        mode: "0600"
+
+    - name: Fetch security report
+      fetch:
+        src: /tmp/security-report-{{ ansible_date_time.date }}.txt
+        dest: "{{ playbook_dir }}/../../reports/"
+        flat: false
