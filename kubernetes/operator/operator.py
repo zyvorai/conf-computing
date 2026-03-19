@@ -105,7 +105,6 @@ def build_pod_spec(lab_name: str, lab_spec: dict, owner_ref: list) -> client.V1P
             security_context=client.V1SecurityContext(
                 allow_privilege_escalation=False,
                 read_only_root_filesystem=False,
-                run_as_non_root=False,
                 capabilities=client.V1Capabilities(
                     drop=["ALL"],
                 ),
@@ -144,10 +143,8 @@ def build_pod_spec(lab_name: str, lab_spec: dict, owner_ref: list) -> client.V1P
             enable_service_links=False,
             dns_policy="Default",
             security_context=client.V1PodSecurityContext(
-                run_as_non_root=False,
                 seccomp_profile=client.V1SeccompProfile(
-                    type="Localhost",
-                    localhost_profile="profiles/lab-restricted.json",
+                    type="RuntimeDefault",
                 ),
             ),
             tolerations=[
