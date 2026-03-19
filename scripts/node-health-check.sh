@@ -27,7 +27,7 @@ check() {
     echo "[OK]   $desc"
   else
     echo "[FAIL] $desc"
-    ((ISSUES++))
+    ISSUES=$((ISSUES + 1))
   fi
 }
 
@@ -69,7 +69,7 @@ if [ "$DISK_USAGE" -lt 85 ]; then
   echo "[OK]   Root disk usage: ${DISK_USAGE}%"
 else
   echo "[WARN] Root disk usage: ${DISK_USAGE}% (>85%)"
-  ((ISSUES++))
+  ISSUES=$((ISSUES + 1))
 fi
 
 # Memory
@@ -82,7 +82,7 @@ if [ "$MEM_USED_PCT" -lt 80 ]; then
   echo "[OK]   Memory usage: ${MEM_USED_PCT}%"
 else
   echo "[WARN] Memory usage: ${MEM_USED_PCT}% (>80%)"
-  ((ISSUES++))
+  ISSUES=$((ISSUES + 1))
 fi
 
 # ECR credentials

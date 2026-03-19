@@ -50,9 +50,9 @@ for suite in "${SUITES[@]}"; do
   echo "============================================"
 
   if bash "$SUITE_PATH"; then
-    ((SUITES_PASSED++))
+    SUITES_PASSED=$((SUITES_PASSED + 1))
   else
-    ((SUITES_FAILED++))
+    SUITES_FAILED=$((SUITES_FAILED + 1))
     FAILED_SUITES+=("$suite")
   fi
 done

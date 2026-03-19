@@ -104,7 +104,7 @@ spec:
   timeout: 300
   resources:
     cpu: "250m"
-    memory: "128Mi"
+    memory: "512Mi"
   containers:
     - name: web
       image: $TEST_IMAGE

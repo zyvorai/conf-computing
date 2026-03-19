@@ -213,10 +213,16 @@ else
   fail "Lab CRD not deleted within timeout"
 fi
 
-# Verify cascade deletion
-sleep 5
+# Verify cascade deletion (pods may take up to 30s to terminate)
+wait_for_deletion "pod" "$LAB_NAME" "$TEST_NAMESPACE" 45 2>/dev/null
 if kubectl get pod "$LAB_NAME" -n "$TEST_NAMESPACE" &>/dev/null; then
-  fail "Pod still exists after lab deletion (cascade failed)"
+  # Pod may be in Terminating state which is acceptable
+  POD_PHASE=$(kubectl get pod "$LAB_NAME" -n "$TEST_NAMESPACE" -o jsonpath='{.metadata.deletionTimestamp}' 2>/dev/null)
+  if [ -n "$POD_PHASE" ]; then
+    pass "Pod cascade-deleting (Terminating)"
+  else
+    fail "Pod still exists after lab deletion (cascade failed)"
+  fi
 else
   pass "Pod cascade-deleted with lab"
 fi

@@ -71,8 +71,8 @@ while [ $ELAPSED -lt $MAX_WAIT ]; do
   for lab in "${CREATED_LABS[@]}"; do
     PHASE=$(kubectl get lab "$lab" -n "$TEST_NAMESPACE" -o jsonpath='{.status.phase}' 2>/dev/null || echo "Unknown")
     case "$PHASE" in
-      Running) ((RUNNING_COUNT++)) ;;
-      Failed)  ((FAILED_COUNT++)) ;;
+      Running) RUNNING_COUNT=$((RUNNING_COUNT + 1)) ;;
+      Failed)  FAILED_COUNT=$((FAILED_COUNT + 1)) ;;
     esac
   done
 
@@ -81,7 +81,7 @@ while [ $ELAPSED -lt $MAX_WAIT ]; do
   fi
 
   sleep 5
-  ((ELAPSED += 5))
+  ELAPSED=$((ELAPSED + 5))
   info "Progress: $RUNNING_COUNT running, $FAILED_COUNT failed, $((LAB_COUNT - RUNNING_COUNT - FAILED_COUNT)) pending (${ELAPSED}s)"
 done
 
@@ -165,12 +165,12 @@ while [ $CLEANUP_ELAPSED -lt $CLEANUP_TIMEOUT ]; do
   # Only count our test labs
   OUR_REMAINING=0
   for lab in "${CREATED_LABS[@]}"; do
-    kubectl get lab "$lab" -n "$TEST_NAMESPACE" &>/dev/null && ((OUR_REMAINING++)) || true
+    kubectl get lab "$lab" -n "$TEST_NAMESPACE" &>/dev/null && OUR_REMAINING=$((OUR_REMAINING + 1)) || true
   done
 
   [ "$OUR_REMAINING" -eq 0 ] && break
   sleep 3
-  ((CLEANUP_ELAPSED += 3))
+  CLEANUP_ELAPSED=$((CLEANUP_ELAPSED + 3))
 done
 
 DELETE_TIME=$(($(date +%s) - DELETE_START))

@@ -14,17 +14,17 @@ NC='\033[0m'
 
 pass() {
   echo -e "  ${GREEN}PASS${NC} $1"
-  ((TESTS_PASSED++))
+  TESTS_PASSED=$((TESTS_PASSED + 1))
 }
 
 fail() {
   echo -e "  ${RED}FAIL${NC} $1"
-  ((TESTS_FAILED++))
+  TESTS_FAILED=$((TESTS_FAILED + 1))
 }
 
 skip() {
   echo -e "  ${YELLOW}SKIP${NC} $1"
-  ((TESTS_SKIPPED++))
+  TESTS_SKIPPED=$((TESTS_SKIPPED + 1))
 }
 
 info() {
@@ -80,7 +80,7 @@ wait_for_pod_phase() {
     current=$(kubectl get pod "$name" -n "$namespace" -o jsonpath='{.status.phase}' 2>/dev/null)
     [ "$current" = "$phase" ] && return 0
     sleep 2
-    ((elapsed += 2))
+    elapsed=$((elapsed + 2))
   done
   return 1
 }
@@ -88,12 +88,14 @@ wait_for_pod_phase() {
 wait_for_lab_phase() {
   local name="$1" phase="$2" namespace="${3:-$TEST_NAMESPACE}" timeout="${4:-120}"
   local elapsed=0
+  local current=""
   while [ $elapsed -lt "$timeout" ]; do
-    local current
-    current=$(kubectl get lab "$name" -n "$namespace" -o jsonpath='{.status.phase}' 2>/dev/null)
-    [ "$current" = "$phase" ] && return 0
+    current=$(kubectl get lab "$name" -n "$namespace" -o jsonpath='{.status.phase}' 2>/dev/null || echo "")
+    if [ "$current" = "$phase" ]; then
+      return 0
+    fi
     sleep 2
-    ((elapsed += 2))
+    elapsed=$((elapsed + 2))
   done
   return 1
 }
@@ -104,7 +106,7 @@ wait_for_deletion() {
   while [ $elapsed -lt "$timeout" ]; do
     kubectl get "$resource" "$name" -n "$namespace" &>/dev/null || return 0
     sleep 2
-    ((elapsed += 2))
+    elapsed=$((elapsed + 2))
   done
   return 1
 }

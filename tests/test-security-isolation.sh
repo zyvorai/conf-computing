@@ -33,7 +33,7 @@ spec:
   timeout: 600
   resources:
     cpu: "250m"
-    memory: "128Mi"
+    memory: "512Mi"
   containers:
     - name: main
       image: $TEST_IMAGE
@@ -49,8 +49,17 @@ EOF
 done
 
 info "Waiting for test labs to be ready..."
-wait_for_lab_phase "$LAB_A" "Running" "$TEST_NAMESPACE" 180
-wait_for_lab_phase "$LAB_B" "Running" "$TEST_NAMESPACE" 180
+if ! wait_for_lab_phase "$LAB_A" "Running" "$TEST_NAMESPACE" 180; then
+  fail "Lab A did not reach Running phase"
+  print_summary "Security & Isolation"
+  exit 1
+fi
+if ! wait_for_lab_phase "$LAB_B" "Running" "$TEST_NAMESPACE" 180; then
+  fail "Lab B did not reach Running phase"
+  print_summary "Security & Isolation"
+  exit 1
+fi
+pass "Both test labs reached Running phase"
 
 # Wait for containers to be fully ready
 sleep 10
