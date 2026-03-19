@@ -1,0 +1,68 @@
+name: Integration Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_suite:
+        description: "Test suite to run (all, cluster-health, lab-lifecycle, security, kata, burst, ingress, observability, load)"
+        required: false
+        default: "all"
+      lab_count:
+        description: "Number of labs for load test"
+        required: false
+        default: "5"
+
+env:
+  KUBECONFIG: ${{ secrets.KUBECONFIG }}
+
+jobs:
+  integration-tests:
+    name: Run Integration Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Configure kubeconfig
+        run: |
+          mkdir -p ~/.kube
+          echo "$KUBECONFIG" > ~/.kube/config
+          chmod 600 ~/.kube/config
+
+      - name: Verify cluster connectivity
+        run: kubectl cluster-info
+
+      - name: Make tests executable
+        run: chmod +x tests/*.sh tests/lib/*.sh
+
+      - name: Run tests
+        env:
+          LAB_COUNT: ${{ github.event.inputs.lab_count }}
+          TEST_IMAGE: alpine:latest
+        run: |
+          SUITE="${{ github.event.inputs.test_suite }}"
+          if [ "$SUITE" = "all" ] || [ -z "$SUITE" ]; then
+            ./tests/run-all-tests.sh
+          else
+            ./tests/test-${SUITE}.sh
+          fi
+
+  unit-tests:
+    name: Operator Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: |
+          pip install pytest
+          pip install -r kubernetes/operator/requirements.txt
+
+      - name: Run unit tests
+        run: python -m pytest tests/test-operator-unit.py -v

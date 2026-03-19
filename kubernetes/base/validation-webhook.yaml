@@ -1,0 +1,40 @@
+# ValidatingWebhookConfiguration for Lab resources
+# Validates lab specs before admission to prevent invalid configurations
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: lab-validation
+webhooks:
+  - name: validate.labs.ephemeral.io
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    matchPolicy: Exact
+    rules:
+      - apiGroups: ["labs.ephemeral.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["labs"]
+        scope: Namespaced
+    clientConfig:
+      service:
+        name: lab-operator-webhook
+        namespace: labs-system
+        path: /validate
+        port: 443
+    namespaceSelector:
+      matchLabels:
+        name: labs
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-operator-webhook
+  namespace: labs-system
+spec:
+  selector:
+    app: lab-operator
+  ports:
+    - port: 443
+      targetPort: 9443
+      protocol: TCP
