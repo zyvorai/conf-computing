@@ -15,11 +15,11 @@
 *Each lab is provisioned on-demand via Kubernetes API, runs inside a hardware-isolated microVM*
 *(Kata Containers + Cloud Hypervisor), and is automatically destroyed after use.*
 
-[Getting Started](#-getting-started) |
-[Architecture](#-architecture) |
-[Lab Spec](#-lab-specification) |
-[Security](#-security) |
-[Docs](#-documentation)
+[Getting Started](#getting-started) |
+[Architecture](#architecture) |
+[Lab Spec](#lab-specification) |
+[Security](#security) |
+[Docs](#documentation)
 
 </div>
 
@@ -140,7 +140,7 @@ User Request ──> K8s API ──> Lab Operator ──> Kata microVM ──> I
 ### Option A: Quick Demo (Single Machine)
 
 ```bash
-git clone https://github.com/ssahani/conf-computing.git
+git clone https://github.com/zyvorai/conf-computing.git
 cd conf-computing
 
 # Install K3s + Kata + all tools on a fresh Ubuntu/Debian machine
