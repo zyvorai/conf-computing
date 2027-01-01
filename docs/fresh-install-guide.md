@@ -143,14 +143,16 @@ kubectl label node node2 node.kubernetes.io/type=bare-metal
 docker build -t lab-operator:latest kubernetes/operator/
 docker save lab-operator:latest | sudo k3s ctr images import -
 
-# Create operator config
+# Deploy operator (the pod starts once the secret from step 4 exists)
+kubectl apply -f kubernetes/operator/deployment.yaml
+
+# Set your own config: deployment.yaml ships placeholder values, so do this after it
 INGRESS_IP=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
 kubectl create configmap lab-operator-config -n labs-system \
   --from-literal=lab-domain="labs.yourdomain.com" \
-  --from-literal=ingress-ip="$INGRESS_IP"
-
-# Deploy operator
-kubectl apply -f kubernetes/operator/deployment.yaml
+  --from-literal=ingress-ip="$INGRESS_IP" \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n labs-system rollout restart deployment
 
 # Verify
 kubectl get pods -n labs-system

@@ -100,11 +100,11 @@ sudo K3S_URL="https://<node1-ip>:6443" \
      K3S_TOKEN="$(cat /var/lib/rancher/k3s/server/node-token)" \
      ./scripts/install-dependencies.sh --worker
 
-# Deploy platform
+# Deploy platform resources
 kubectl apply -k kubernetes/base/
-kubectl apply -f kubernetes/operator/deployment.yaml
-cd helm && helmfile apply
 ```
+
+The lab operator image is not published. Building it (needs Docker), its configuration and secrets, and the Helm releases are steps 3 to 5 of the guide below.
 
 > See **[Fresh Install Guide](docs/fresh-install-guide.md)** for the complete step-by-step walkthrough.
 
